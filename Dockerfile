@@ -1,24 +1,35 @@
-# Backend Dockerfile
+# ============================================
+# BACKEND NODE JS (ECS FARGATE READY)
+# ============================================
+
 FROM node:18-alpine
 
 WORKDIR /app
+
+# Install dependencies OS
+RUN apk add --no-cache dumb-init wget
 
 # Copy package files
 COPY package*.json ./
 
 # Install dependencies
-RUN npm install --production
+RUN npm install
 
 # Copy source code
 COPY src ./src
-COPY database ./database
 
-# Expose port
+# Create non-root user
+RUN addgroup -S nodejs && adduser -S nodejs -G nodejs
+
+RUN chown -R nodejs:nodejs /app
+USER nodejs
+
+# Health check (ECS-friendly)
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+CMD wget -qO- http://localhost:3000/api/health || exit 1
+
 EXPOSE 3000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
-  CMD node -e "require('http').get('http://localhost:3000/health', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"
+ENTRYPOINT ["dumb-init", "--"]
 
-# Start application
-CMD ["npm", "start"]
+CMD ["node", "src/app.js"]
