@@ -1,11 +1,16 @@
 const pool = require('../config/database');
-const { uploadFileToS3, generateCloudFrontUrl } = require('../utils/s3Helper');
+const { uploadFileToS3 } = require('../utils/s3Helper');
 
 exports.createReport = async (req, res) => {
   try {
+    console.log("🔥 REPORT HIT");
+    console.log("BODY:", req.body);
+    console.log("FILE:", req.file);
+
     const { title, description, incident_type, route_id } = req.body;
     const user_id = req.user?.id || null;
 
+    // VALIDASI BODY
     if (!title || !description || !incident_type || !route_id) {
       return res.status(400).json({
         success: false,
@@ -13,43 +18,57 @@ exports.createReport = async (req, res) => {
       });
     }
 
+    // VALIDASI FILE (INI FIX UTAMA)
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'File tidak terkirim dari frontend'
+      });
+    }
+
     let fileUrl = null;
     let fileName = null;
-    let fileSize = null;
+    let fileSize = req.file?.size || null;
 
-    if (req.file) {
-      try {
-        const uploadResult = await uploadFileToS3(
-          req.file.buffer,
-          req.file.originalname,
-          req.file.mimetype
-        );
+    // UPLOAD KE S3
+    try {
+      const uploadResult = await uploadFileToS3(
+        req.file.buffer,
+        req.file.originalname,
+        req.file.mimetype
+      );
 
-        if (!uploadResult.success || !uploadResult.url) {
-          return res.status(500).json({
-            success: false,
-            message: 'Upload file ke S3 gagal'
-          });
-        }
+      if (!uploadResult.success) {
+        console.error("❌ S3 ERROR:", uploadResult.error);
 
-        fileUrl = uploadResult.url;
-        fileName = uploadResult.fileName;
-
-      } catch (err) {
         return res.status(500).json({
           success: false,
-          message: 'S3 error: ' + err.message
+          message: 'Upload file ke S3 gagal',
+          error: uploadResult.error
         });
       }
+
+      fileUrl = uploadResult.url;
+      fileName = uploadResult.fileName;
+
+    } catch (err) {
+      console.error("❌ S3 EXCEPTION:", err);
+
+      return res.status(500).json({
+        success: false,
+        message: 'S3 error: ' + err.message
+      });
     }
-    // Save to database
+
+    // SIMPAN KE DATABASE
     const [result] = await pool.query(
-      `INSERT INTO incident_reports (user_id, route_id, title, description, incident_type, file_url, file_name, file_size, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new')`,
+      `INSERT INTO incident_reports 
+      (user_id, route_id, title, description, incident_type, file_url, file_name, file_size, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new')`,
       [user_id, route_id, title, description, incident_type, fileUrl, fileName, fileSize]
     );
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Laporan berhasil dibuat',
       data: {
@@ -61,8 +80,11 @@ exports.createReport = async (req, res) => {
         status: 'new'
       }
     });
+
   } catch (error) {
-    res.status(500).json({
+    console.error("❌ CONTROLLER ERROR:", error);
+
+    return res.status(500).json({
       success: false,
       message: error.message
     });

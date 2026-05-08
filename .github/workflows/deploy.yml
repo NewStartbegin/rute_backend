@@ -1,0 +1,51 @@
+name: Deploy Backend to ECS
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  AWS_REGION: ap-southeast-1
+  ECR_REPOSITORY: rute_backend
+  ECS_SERVICE: rute_uts_2_service
+  ECS_CLUSTER: rute_uts_2_cluster
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build Docker Image
+        run: |
+          docker build -t rute_backend .
+
+      - name: Tag Docker Image
+        run: |
+          docker tag rute_backend:latest \
+          500053637487.dkr.ecr.ap-southeast-1.amazonaws.com/rute_backend:latest
+
+      - name: Push Docker Image
+        run: |
+          docker push \
+          500053637487.dkr.ecr.ap-southeast-1.amazonaws.com/rute_backend:latest
+
+      - name: Deploy to ECS
+        run: |
+          aws ecs update-service \
+            --cluster rute_uts_2_cluster \
+            --service rute_uts_2_service \
+            --force-new-deployment
